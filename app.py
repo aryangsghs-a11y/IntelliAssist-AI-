@@ -185,11 +185,8 @@ def authentication_page():
                 else:
                     st.error("Login session could not be created.")
 
-            except Exception:
-                st.error(
-                    "Login failed. Please check your registered "
-                    "email and password."
-                )
+            except Exception as error:
+    st.error(f"Login failed: {error}")
 
 
 # SHOW LOGIN PAGE
