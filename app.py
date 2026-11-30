@@ -97,6 +97,7 @@ def save_user_session(result):
 
     cookies["refresh_token"] = result.session.refresh_token
     cookies.save()
+
     return True
 
 
@@ -106,10 +107,13 @@ if not st.session_state.access_token:
 
     if saved_refresh_token:
         try:
-            result = supabase.auth.refresh_session(saved_refresh_token)
+            result = supabase.auth.refresh_session(
+                saved_refresh_token
+            )
 
             if result.session and result.user:
                 save_user_session(result)
+
         except Exception:
             cookies["refresh_token"] = ""
             cookies.save()
@@ -117,114 +121,78 @@ if not st.session_state.access_token:
 
 
 # RESTORE ACTIVE SESSION
-if st.session_state.access_token and st.session_state.refresh_token:
+if (
+    st.session_state.access_token
+    and st.session_state.refresh_token
+):
     try:
         supabase.auth.set_session(
             st.session_state.access_token,
             st.session_state.refresh_token
         )
+
         st.session_state.logged_in = True
+
     except Exception:
+        cookies["refresh_token"] = ""
+        cookies.save()
         clear_login()
 
 
-# LOGIN AND SIGN UP PAGE
+# LOGIN PAGE ONLY
 def authentication_page():
+
     st.title("🤖 IntelliAssist AI")
     st.write("Smart Document AI Assistant")
     st.divider()
 
-    login_tab, signup_tab = st.tabs(["Login", "Create New Account"])
+    st.subheader("Login to your account")
 
-    # LOGIN
-    with login_tab:
-        st.subheader("Login to your account")
+    with st.form("login_form"):
 
-        with st.form("login_form"):
-            email = st.text_input("Email Address", key="login_email")
-            password = st.text_input(
-                "Password",
-                type="password",
-                key="login_password"
-            )
-            submitted = st.form_submit_button(
-                "Login",
-                use_container_width=True
-            )
+        email = st.text_input(
+            "Email Address",
+            key="login_email"
+        )
 
-        if submitted:
-            if not email.strip() or not password:
-                st.warning("Email and password are required.")
-            else:
-                try:
-                    result = supabase.auth.sign_in_with_password({
-                        "email": email.strip(),
-                        "password": password
-                    })
+        password = st.text_input(
+            "Password",
+            type="password",
+            key="login_password"
+        )
 
-                    if save_user_session(result):
-                        st.success("Login successful!")
-                        st.rerun()
-                    else:
-                        st.error("Login session could not be created.")
-                except Exception as error:
-                    st.error(f"Login failed: {error}")
+        submitted = st.form_submit_button(
+            "Login",
+            use_container_width=True
+        )
 
-    # SIGN UP
-    with signup_tab:
-        st.subheader("Create a New Account")
+    if submitted:
 
-        with st.form("signup_form"):
-            new_email = st.text_input(
-                "Email Address",
-                key="signup_email"
-            )
-            new_password = st.text_input(
-                "Create Password",
-                type="password",
-                key="signup_password"
-            )
-            confirm_password = st.text_input(
-                "Confirm Password",
-                type="password",
-                key="confirm_password"
-            )
-            signup_submitted = st.form_submit_button(
-                "Create Account",
-                use_container_width=True
-            )
+        if not email.strip() or not password:
+            st.warning("Email and password are required.")
 
-        if signup_submitted:
-            if not new_email.strip() or not new_password:
-                st.warning("Email and password are required.")
-            elif new_password != confirm_password:
-                st.error("Passwords do not match.")
-            elif len(new_password) < 6:
-                st.warning("Password must be at least 6 characters.")
-            else:
-                try:
-                    result = supabase.auth.sign_up({
-                        "email": new_email.strip(),
-                        "password": new_password
-                    })
+        else:
+            try:
+                result = supabase.auth.sign_in_with_password({
+                    "email": email.strip().lower(),
+                    "password": password
+                })
 
-                    if result.session and result.user:
-                        save_user_session(result)
-                        st.success("Account created successfully!")
-                        st.rerun()
-                    elif result.user:
-                        st.success("Account created successfully!")
-                        st.info(
-                            "Please check your email and confirm your account. "
-                            "After confirmation, return here and log in."
-                        )
-                    else:
-                        st.error("Account could not be created.")
-                except Exception as error:
-                    st.error(f"Sign Up Error: {error}")
+                if save_user_session(result):
+                    st.success("Login successful!")
+                    st.rerun()
+
+                else:
+                    st.error("Login session could not be created.")
+
+            except Exception:
+                st.error(
+                    "Login failed. Please check your registered "
+                    "email and password."
+                )
 
 
-# SHOW AUTHENTICATION PAGE
+# SHOW LOGIN PAGE
 if not st.session_state.logged_in:
     authentication_page()
     st.stop()
@@ -232,41 +200,74 @@ if not st.session_state.logged_in:
 
 # DOCUMENT READER
 def read_document(file_bytes, filename):
+
     text = ""
     pages = []
     filename = filename.lower()
 
     if filename.endswith(".pdf"):
+
         reader = PdfReader(BytesIO(file_bytes))
+
         for number, page in enumerate(reader.pages, 1):
             content = page.extract_text() or ""
-            pages.append({"page": number, "text": content})
+
+            pages.append({
+                "page": number,
+                "text": content
+            })
+
             text += f"\n[PAGE {number}]\n{content}"
 
     elif filename.endswith(".txt"):
-        text = file_bytes.decode("utf-8", errors="ignore")
-        pages.append({"page": 1, "text": text})
+
+        text = file_bytes.decode(
+            "utf-8",
+            errors="ignore"
+        )
+
+        pages.append({
+            "page": 1,
+            "text": text
+        })
 
     elif filename.endswith(".docx"):
+
         doc = Document(BytesIO(file_bytes))
-        text = "\n".join(paragraph.text for paragraph in doc.paragraphs)
-        pages.append({"page": 1, "text": text})
+
+        text = "\n".join(
+            paragraph.text
+            for paragraph in doc.paragraphs
+        )
+
+        pages.append({
+            "page": 1,
+            "text": text
+        })
 
     return text, pages
 
 
 # BUILD RAG VECTOR DATABASE
 def build_vector_database(pages):
+
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=900,
         chunk_overlap=150
     )
 
     chunks = []
+
     for page in pages:
-        page_chunks = splitter.split_text(page["text"])
+
+        page_chunks = splitter.split_text(
+            page["text"]
+        )
+
         for chunk in page_chunks:
+
             if chunk.strip():
+
                 chunks.append({
                     "text": chunk,
                     "page": page["page"]
@@ -278,16 +279,27 @@ def build_vector_database(pages):
         )
 
     model = load_embedding_model()
-    texts = [chunk["text"] for chunk in chunks]
+
+    texts = [
+        chunk["text"]
+        for chunk in chunks
+    ]
 
     embeddings = model.encode(
         texts,
         convert_to_numpy=True,
         normalize_embeddings=True
     )
-    embeddings = np.asarray(embeddings, dtype=np.float32)
 
-    index = faiss.IndexFlatIP(embeddings.shape[1])
+    embeddings = np.asarray(
+        embeddings,
+        dtype=np.float32
+    )
+
+    index = faiss.IndexFlatIP(
+        embeddings.shape[1]
+    )
+
     index.add(embeddings)
 
     return index, chunks
@@ -295,6 +307,7 @@ def build_vector_database(pages):
 
 # SEMANTIC SEARCH
 def search_document(question, top_k=5):
+
     model = load_embedding_model()
 
     query_embedding = model.encode(
@@ -302,19 +315,34 @@ def search_document(question, top_k=5):
         convert_to_numpy=True,
         normalize_embeddings=True
     )
-    query_embedding = np.asarray(query_embedding, dtype=np.float32)
+
+    query_embedding = np.asarray(
+        query_embedding,
+        dtype=np.float32
+    )
 
     index = st.session_state.faiss_index
     chunks = st.session_state.document_chunks
+
     count = min(top_k, len(chunks))
 
-    scores, indices = index.search(query_embedding, count)
+    scores, indices = index.search(
+        query_embedding,
+        count
+    )
+
     results = []
 
-    for score, idx in zip(scores[0], indices[0]):
+    for score, idx in zip(
+        scores[0],
+        indices[0]
+    ):
+
         if idx >= 0:
+
             item = chunks[idx].copy()
             item["score"] = float(score)
+
             results.append(item)
 
     return results
@@ -322,11 +350,21 @@ def search_document(question, top_k=5):
 
 # GEMINI RAG ANSWER
 def ask_gemini(question, context, language):
+
     if language == "Hindi":
-        instruction = "Answer completely in simple Hindi."
+
+        instruction = (
+            "Answer completely in simple Hindi."
+        )
+
     elif language == "English":
-        instruction = "Answer completely in clear English."
+
+        instruction = (
+            "Answer completely in clear English."
+        )
+
     else:
+
         instruction = (
             "Answer in the same language used in the user's question."
         )
@@ -359,17 +397,23 @@ QUESTION:
     delays = [2, 5, 10]
 
     for attempt in range(3):
+
         try:
+
             response = gemini.models.generate_content(
                 model=MODEL,
                 contents=prompt
             )
+
             if response.text:
                 return response.text
+
             return "AI did not return an answer."
 
         except Exception as error:
+
             message = str(error).upper()
+
             temporary = any(
                 code in message
                 for code in [
@@ -382,6 +426,7 @@ QUESTION:
             )
 
             if temporary and attempt < 2:
+
                 time.sleep(delays[attempt])
                 continue
 
@@ -390,6 +435,7 @@ QUESTION:
 
 # SAVE CHAT
 def save_chat(question, answer):
+
     supabase.table("chat_history").insert({
         "user_id": str(st.session_state.user_id),
         "question": question,
@@ -399,14 +445,22 @@ def save_chat(question, answer):
 
 # LOAD CHAT HISTORY
 def load_history():
+
     result = (
         supabase.table("chat_history")
         .select("question, answer, created_at")
-        .eq("user_id", str(st.session_state.user_id))
-        .order("created_at", desc=True)
+        .eq(
+            "user_id",
+            str(st.session_state.user_id)
+        )
+        .order(
+            "created_at",
+            desc=True
+        )
         .limit(100)
         .execute()
     )
+
     return result.data or []
 
 
@@ -414,16 +468,25 @@ def load_history():
 st.title("🤖 IntelliAssist AI")
 st.write("Smart Document AI Assistant")
 
+
 with st.sidebar:
+
     st.success("Logged in successfully")
-    st.caption("Your chat history is saved permanently.")
+
+    st.caption(
+        "Your chat history is saved permanently."
+    )
 
     language = st.selectbox(
         "Choose Answer Language",
         ["Auto", "Hindi", "English"]
     )
 
-    if st.button("Logout", use_container_width=True):
+    if st.button(
+        "Logout",
+        use_container_width=True
+    ):
+
         try:
             supabase.auth.sign_out()
         except Exception:
@@ -431,12 +494,14 @@ with st.sidebar:
 
         cookies["refresh_token"] = ""
         cookies.save()
+
         clear_login()
         st.rerun()
 
 
 # DOCUMENT UPLOAD
 st.divider()
+
 st.subheader("📄 Upload Your Document")
 
 uploaded_file = st.file_uploader(
@@ -444,26 +509,40 @@ uploaded_file = st.file_uploader(
     type=["pdf", "txt", "docx"]
 )
 
+
 if uploaded_file:
+
     file_bytes = uploaded_file.getvalue()
-    current_hash = hashlib.sha256(file_bytes).hexdigest()
+
+    current_hash = hashlib.sha256(
+        file_bytes
+    ).hexdigest()
 
     if current_hash != st.session_state.document_hash:
+
         try:
+
             with st.spinner(
                 "Reading document and creating embeddings..."
             ):
+
                 text, pages = read_document(
                     file_bytes,
                     uploaded_file.name
                 )
 
                 if not text.strip():
+
                     st.warning(
                         "No readable text found in this document."
                     )
+
                 else:
-                    index, chunks = build_vector_database(pages)
+
+                    index, chunks = build_vector_database(
+                        pages
+                    )
+
                     st.session_state.document_text = text
                     st.session_state.pages = pages
                     st.session_state.faiss_index = index
@@ -475,11 +554,15 @@ if uploaded_file:
                     )
 
         except Exception as error:
-            st.error(f"Document processing error: {error}")
+
+            st.error(
+                f"Document processing error: {error}"
+            )
 
 
 # ASK QUESTION USING RAG
 st.divider()
+
 st.subheader("💬 Ask a Question")
 
 question = st.text_area(
@@ -487,32 +570,62 @@ question = st.text_area(
     placeholder="Ask anything about your document..."
 )
 
+
 if st.button("🤖 Get Answer"):
+
     if st.session_state.faiss_index is None:
-        st.warning("Please upload a document first.")
+
+        st.warning(
+            "Please upload a document first."
+        )
+
     elif not question.strip():
-        st.warning("Please enter your question.")
+
+        st.warning(
+            "Please enter your question."
+        )
+
     else:
+
         try:
+
             with st.spinner(
                 "Searching document and generating answer..."
             ):
+
                 results = search_document(question)
+
                 context_parts = []
+
                 source_pages = sorted(
-                    set(item["page"] for item in results)
+                    set(
+                        item["page"]
+                        for item in results
+                    )
                 )
 
                 for item in results:
+
                     context_parts.append(
                         f"[Page {item['page']}]\n{item['text']}"
                     )
 
-                context = "\n\n".join(context_parts)
-                answer = ask_gemini(question, context, language)
+                context = "\n\n".join(
+                    context_parts
+                )
+
+                answer = ask_gemini(
+                    question,
+                    context,
+                    language
+                )
 
             st.session_state.last_sources = source_pages
-            save_chat(question, answer)
+
+            save_chat(
+                question,
+                answer
+            )
 
             st.session_state.chat_history.append({
                 "question": question,
@@ -523,67 +636,125 @@ if st.button("🤖 Get Answer"):
             st.write(answer)
 
             st.subheader("📚 Source Citations")
+
             if source_pages:
+
                 for page in source_pages:
-                    st.write(f"📄 Document Page: {page}")
+                    st.write(
+                        f"📄 Document Page: {page}"
+                    )
+
             else:
-                st.info("No source page found.")
+
+                st.info(
+                    "No source page found."
+                )
 
         except Exception as error:
-            st.error(f"Answer error: {error}")
+
+            st.error(
+                f"Answer error: {error}"
+            )
 
 
 # SUMMARY
 st.divider()
+
 st.subheader("📝 Document Summary")
 
+
 if st.button("Generate Summary"):
+
     if not st.session_state.document_text:
-        st.warning("Upload a document first.")
+
+        st.warning(
+            "Upload a document first."
+        )
+
     else:
+
         try:
+
             with st.spinner("Creating summary..."):
+
                 summary = ask_gemini(
                     "Summarize the complete document with important points.",
                     st.session_state.document_text,
                     language
                 )
+
             st.write(summary)
+
         except Exception as error:
-            st.error(f"Summary error: {error}")
+
+            st.error(
+                f"Summary error: {error}"
+            )
 
 
 # SEMANTIC SEARCH
 st.divider()
+
 st.subheader("🔍 Semantic Search")
 
 semantic_query = st.text_input(
     "Enter what you want to find in the document"
 )
 
+
 if st.button("Search Document"):
+
     if st.session_state.faiss_index is None:
-        st.warning("Upload a document first.")
+
+        st.warning(
+            "Upload a document first."
+        )
+
     elif not semantic_query.strip():
-        st.warning("Enter a search query.")
+
+        st.warning(
+            "Enter a search query."
+        )
+
     else:
+
         try:
-            results = search_document(semantic_query, top_k=5)
+
+            results = search_document(
+                semantic_query,
+                top_k=5
+            )
 
             if results:
-                st.success("Relevant information found!")
+
+                st.success(
+                    "Relevant information found!"
+                )
+
                 for item in results:
-                    with st.expander(f"📄 Page {item['page']}"):
+
+                    with st.expander(
+                        f"📄 Page {item['page']}"
+                    ):
+
                         st.write(item["text"])
+
             else:
-                st.info("No relevant information found.")
+
+                st.info(
+                    "No relevant information found."
+                )
 
         except Exception as error:
-            st.error(f"Search error: {error}")
+
+            st.error(
+                f"Search error: {error}"
+            )
 
 
 # SENTIMENT ANALYSIS
 st.divider()
+
 st.subheader("😊 Sentiment Analysis")
 
 sentiment_text = st.text_area(
@@ -591,85 +762,169 @@ sentiment_text = st.text_area(
     key="sentiment_input"
 )
 
+
 if st.button("Analyze Sentiment"):
+
     positive = [
-        "good", "great", "happy",
-        "excellent", "love", "success"
+        "good",
+        "great",
+        "happy",
+        "excellent",
+        "love",
+        "success"
     ]
+
     negative = [
-        "bad", "sad", "poor",
-        "hate", "angry", "failure"
+        "bad",
+        "sad",
+        "poor",
+        "hate",
+        "angry",
+        "failure"
     ]
 
     words = sentiment_text.lower().split()
-    p = sum(word in positive for word in words)
-    n = sum(word in negative for word in words)
+
+    p = sum(
+        word in positive
+        for word in words
+    )
+
+    n = sum(
+        word in negative
+        for word in words
+    )
 
     if not sentiment_text.strip():
-        st.warning("Enter some text.")
+
+        st.warning(
+            "Enter some text."
+        )
+
     elif p > n:
-        st.success("Positive Sentiment")
+
+        st.success(
+            "Positive Sentiment"
+        )
+
     elif n > p:
-        st.error("Negative Sentiment")
+
+        st.error(
+            "Negative Sentiment"
+        )
+
     else:
-        st.info("Neutral Sentiment")
+
+        st.info(
+            "Neutral Sentiment"
+        )
 
 
 # INTENT ANALYSIS
 st.divider()
+
 st.subheader("🎯 Intent Analysis")
 
 intent_text = st.text_input(
     "Enter text for intent analysis"
 )
 
+
 if st.button("Analyze Intent"):
+
     if not intent_text.strip():
-        st.warning("Enter some text.")
+
+        st.warning(
+            "Enter some text."
+        )
+
     else:
+
         text = intent_text.lower()
 
-        if any(word in text for word in [
-            "buy", "purchase", "order"
-        ]):
-            st.write("Intent: Purchase")
+        if any(
+            word in text
+            for word in [
+                "buy",
+                "purchase",
+                "order"
+            ]
+        ):
 
-        elif any(word in text for word in [
-            "help", "support", "problem"
-        ]):
-            st.write("Intent: Support")
+            st.write(
+                "Intent: Purchase"
+            )
 
-        elif any(word in text for word in [
-            "learn", "explain", "study"
-        ]):
-            st.write("Intent: Learning")
+        elif any(
+            word in text
+            for word in [
+                "help",
+                "support",
+                "problem"
+            ]
+        ):
+
+            st.write(
+                "Intent: Support"
+            )
+
+        elif any(
+            word in text
+            for word in [
+                "learn",
+                "explain",
+                "study"
+            ]
+        ):
+
+            st.write(
+                "Intent: Learning"
+            )
 
         else:
-            st.write("Intent: General Information")
+
+            st.write(
+                "Intent: General Information"
+            )
 
 
 # PERMANENT CHAT HISTORY
 st.divider()
+
 st.subheader("💬 Permanent Chat History")
 
+
 try:
+
     history = load_history()
 
     if history:
+
         history_text = ""
 
         for item in history:
-            with st.expander(item["question"]):
-                st.write(item["answer"])
+
+            with st.expander(
+                item["question"]
+            ):
+
+                st.write(
+                    item["answer"]
+                )
 
                 if item.get("created_at"):
+
                     st.caption(
                         "Saved: " + str(item["created_at"])
                     )
 
             history_text += (
-                "Question: " + item["question"] + "\n"
-                + "Answer: " + item["answer"] + "\n\n"
+                "Question: "
+                + item["question"]
+                + "\n"
+                + "Answer: "
+                + item["answer"]
+                + "\n\n"
                 + "-------------------------\n\n"
             )
 
@@ -681,7 +936,13 @@ try:
         )
 
     else:
-        st.info("No chat history yet.")
+
+        st.info(
+            "No chat history yet."
+        )
 
 except Exception as error:
-    st.error(f"History error: {error}")
+
+    st.error(
+        f"History error: {error}"
+    )
