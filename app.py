@@ -433,7 +433,7 @@ def build_vector_database(pages):
 
 
 # SEMANTIC SEARCH
-def search_document(question, top_k=5):
+def search_document(question, top_k=10):
 
     model = load_embedding_model()
 
@@ -646,6 +646,111 @@ SUMMARIES:
     return summaries[0]
 
 
+# EXPLAIN FULL DOCUMENT
+def explain_full_document(pages, language):
+
+    if language == "Hindi":
+
+        instruction = (
+            "Explain in very simple Hindi. "
+            "Teach like a beginner."
+        )
+
+    elif language == "English":
+
+        instruction = (
+            "Explain in very simple English. "
+            "Teach like a beginner."
+        )
+
+    else:
+
+        instruction = (
+            "Explain in the same language as the user's question "
+            "using very simple words."
+        )
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=5000,
+        chunk_overlap=250
+    )
+
+    all_chunks = []
+
+    for page in pages:
+
+        parts = splitter.split_text(
+            page["text"]
+        )
+
+        for part in parts:
+
+            if part.strip():
+
+                all_chunks.append({
+                    "page": page["page"],
+                    "text": part
+                })
+
+    if not all_chunks:
+
+        return []
+
+    explanations = []
+
+    total = len(all_chunks)
+
+    progress = st.progress(0)
+    status = st.empty()
+
+    for number, chunk in enumerate(all_chunks, 1):
+
+        status.write(
+            f"Explaining part {number} of {total}..."
+        )
+
+        prompt = f"""
+You are IntelliAssist AI, a patient teacher.
+
+Explain the following document content completely.
+
+Rules:
+1. Explain every important point.
+2. Use very simple language.
+3. Explain difficult words and concepts.
+4. Give examples wherever useful.
+5. Do not skip important information.
+6. Do not add facts that are not in the document.
+7. Use headings and bullet points.
+8. Explain as if teaching a beginner.
+9. Keep the original meaning correct.
+10. Mention the document page number.
+
+Language:
+{instruction}
+
+DOCUMENT PAGE:
+{chunk['page']}
+
+DOCUMENT CONTENT:
+{chunk['text']}
+"""
+
+        explanation = generate_ai_response(prompt)
+
+        explanations.append({
+            "page": chunk["page"],
+            "explanation": explanation
+        })
+
+        progress.progress(number / total)
+
+    progress.empty()
+    status.empty()
+
+    return explanations
+
+
 # SAVE CHAT
 def save_chat(question, answer):
 
@@ -765,6 +870,10 @@ if uploaded_file:
                         "Document uploaded and search database created!"
                     )
 
+                    st.info(
+                        f"Pages: {len(pages)} | Searchable sections: {len(chunks)}"
+                    )
+
         except Exception as error:
 
             st.error(
@@ -816,7 +925,10 @@ if st.button("🤖 Get Answer"):
 
                 if mode == "Document AI":
 
-                    results = search_document(question)
+                    results = search_document(
+                        question,
+                        top_k=10
+                    )
 
                     source_pages = sorted(
                         set(
@@ -907,6 +1019,72 @@ if st.button("Generate Summary"):
 
             st.error(
                 f"Summary error: {error}"
+            )
+
+
+# EXPLAIN FULL DOCUMENT
+st.divider()
+
+st.subheader("📖 Explain Full Document")
+
+st.write(
+    "Understand your complete document in simple language, "
+    "part by part."
+)
+
+if st.button(
+    "📚 Explain My Complete Document",
+    use_container_width=True
+):
+
+    if not st.session_state.pages:
+
+        st.warning(
+            "Please upload a document first."
+        )
+
+    else:
+
+        try:
+
+            with st.spinner(
+                "Reading and explaining your complete document..."
+            ):
+
+                explanations = explain_full_document(
+                    st.session_state.pages,
+                    language
+                )
+
+            if explanations:
+
+                st.success(
+                    "Document explanation completed!"
+                )
+
+                for number, item in enumerate(
+                    explanations, 1
+                ):
+
+                    with st.expander(
+                        f"📖 Part {number} - Page {item['page']}",
+                        expanded=(number == 1)
+                    ):
+
+                        st.write(
+                            item["explanation"]
+                        )
+
+            else:
+
+                st.warning(
+                    "No readable content found in this document."
+                )
+
+        except Exception as error:
+
+            st.error(
+                f"Document explanation error: {error}"
             )
 
 
